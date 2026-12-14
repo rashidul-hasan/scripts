@@ -7,10 +7,11 @@ Personal collection of cross-platform automation and setup scripts.
 | Script | Description | Guide |
 | :--- | :--- | :--- |
 | **RustDesk Setup** | Interactive VPS (Docker Compose `hbbs` + `hbbr`), cross-platform client installer/configurator (Linux, macOS, Windows Git Bash & WSL), encrypted backup/restore, and cleanup/uninstall. | [rustdesk/README.md](./rustdesk/README.md) |
+| **Jellyfin Setup** | Cross-platform Jellyfin Media Server (Docker Compose or Native), Media Player client installer, automated Startup Wizard setup, encrypted backup/restore, and cleanup/uninstall. | [jellyfin/README.md](./jellyfin/README.md) |
 
 ---
 
-## Quick Run (One-Liner)
+## Quick Run (One-Liners)
 
 ### RustDesk Setup (`rustdesk-setup.sh`)
 
@@ -24,6 +25,20 @@ Or using `wget`:
 
 ```bash
 wget -qO rustdesk-setup.sh https://raw.githubusercontent.com/rashidul-hasan/scripts/main/rustdesk/rustdesk-setup.sh && chmod +x rustdesk-setup.sh && ./rustdesk-setup.sh
+```
+
+### Jellyfin Setup (`jellyfin-setup.sh`)
+
+Download to a local file, make it executable, and run:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rashidul-hasan/scripts/main/jellyfin/jellyfin-setup.sh -o jellyfin-setup.sh && chmod +x jellyfin-setup.sh && ./jellyfin-setup.sh
+```
+
+Or using `wget`:
+
+```bash
+wget -qO jellyfin-setup.sh https://raw.githubusercontent.com/rashidul-hasan/scripts/main/jellyfin/jellyfin-setup.sh && chmod +x jellyfin-setup.sh && ./jellyfin-setup.sh
 ```
 
 ---
