@@ -123,7 +123,7 @@ reverse_str() {
 }
 
 b64_encode_nopad() {
-    printf '%s' "$1" | base64 | tr -d '\r\n='
+    printf '%s' "$1" | base64 | tr -d '\r\n=' | tr '/+' '_-'
 }
 
 b64_encode_file() {
@@ -131,7 +131,8 @@ b64_encode_file() {
 }
 
 b64_decode_str() {
-    local s="$1"
+    local s
+    s="$(printf '%s' "$1" | tr '_-' '/+')"
     local mod=$(( ${#s} % 4 ))
     if [ "$mod" -eq 2 ]; then
         s="${s}=="
@@ -1181,7 +1182,8 @@ stop_client_service() {
             if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet rustdesk 2>/dev/null; then
                 run_priv systemctl stop rustdesk || true
             fi
-            pkill -x rustdesk 2>/dev/null || true
+            pkill -x rustdesk 2>/dev/null || run_priv pkill -x rustdesk 2>/dev/null || true
+            sleep 1
             ;;
         macos)
             pkill -x RustDesk 2>/dev/null || pkill -x rustdesk 2>/dev/null || true
@@ -1265,12 +1267,35 @@ get_client_device_id() {
     printf '%s' "$id"
 }
 
+get_real_linux_user_home() {
+    if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+        local h=""
+        if command -v getent >/dev/null 2>&1; then
+            h="$(getent passwd "$SUDO_USER" | cut -d: -f6 || true)"
+        fi
+        if [ -z "$h" ]; then
+            h="$(eval printf '%s' "~$SUDO_USER" 2>/dev/null || true)"
+        fi
+        [ -n "$h" ] && printf '%s' "$h"
+    else
+        printf '%s' "$HOME"
+    fi
+}
+
 get_client_toml_paths() {
     case "$TARGET_PLATFORM" in
         linux)
-            printf '%s\n' "$HOME/.config/rustdesk/RustDesk2.toml"
+            local user_home
+            user_home="$(get_real_linux_user_home)"
+            printf '%s\n' "${user_home}/.config/rustdesk/RustDesk2.toml"
+            if [ -n "$HOME" ] && [ "$HOME" != "$user_home" ] && [ "$HOME" != "/root" ]; then
+                printf '%s\n' "$HOME/.config/rustdesk/RustDesk2.toml"
+            fi
             if [ "$(id -u)" -eq 0 ] || [ -n "$SUDO_CMD" ]; then
                 printf '%s\n' "/root/.config/rustdesk/RustDesk2.toml"
+            fi
+            if command -v flatpak >/dev/null 2>&1 && flatpak info com.rustdesk.RustDesk >/dev/null 2>&1; then
+                printf '%s\n' "${user_home}/.var/app/com.rustdesk.RustDesk/config/rustdesk/RustDesk2.toml"
             fi
             ;;
         macos)
@@ -1309,13 +1334,40 @@ apply_client_settings() {
 
     stop_client_service
 
-    # Update RustDesk2.toml across user and system service locations
+    if [ -n "$bin" ]; then
+        if [ -n "$cfg_str" ]; then
+            info "Applying config string via RustDesk CLI..."
+            # Re-encode with URL-safe Base64 so RustDesk's URL_SAFE_NO_PAD parser always accepts it
+            local cli_cfg="$cfg_str"
+            if [ -n "$host" ] && [ -n "$key" ]; then
+                cli_cfg="$(encode_rustdesk_config "$host" "${relay:-$host}" "$key" "$api")"
+            fi
+            run_client_cli "$bin" --config "$cli_cfg"
+        fi
+        if [ -n "$perm_pass" ]; then
+            info "Setting permanent unattended access password..."
+            run_client_cli "$bin" --password "$perm_pass"
+        fi
+    else
+        warn "RustDesk binary not found; skipped CLI --config / --password invocation."
+    fi
+
+    # Update RustDesk2.toml across user and system service locations (after CLI calls so it cannot be overwritten)
     local first_toml="" p
     while IFS= read -r p; do
         [ -n "$p" ] || continue
         if [ -n "$host" ] || [ -n "$relay" ] || [ -n "$key" ] || [ -n "$api" ] || [ -n "$direct_ip" ]; then
             if [ -w "$(dirname "$p")" ] || [ -w "$(dirname "$(dirname "$p")")" ] 2>/dev/null || [ "$TARGET_PLATFORM" != "linux" ] || [ -n "$SUDO_CMD" ]; then
                 update_rustdesk_toml "$p" "$host" "$relay" "$key" "$api" "$direct_ip" || warn "Could not update $p (permissions?)"
+                if [ "$TARGET_PLATFORM" = "linux" ] && [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+                    local real_home
+                    real_home="$(get_real_linux_user_home)"
+                    case "$p" in
+                        "${real_home}"/*)
+                            chown -R "${SUDO_USER}:" "$(dirname "$p")" 2>/dev/null || true
+                            ;;
+                    esac
+                fi
                 if [ -z "$first_toml" ] && [ -f "$p" ]; then
                     first_toml="$p"
                 fi
@@ -1327,17 +1379,17 @@ apply_client_settings() {
 $(get_client_toml_paths)
 EOF
 
-    if [ -n "$bin" ]; then
-        if [ -n "$cfg_str" ]; then
-            info "Applying config string via RustDesk CLI..."
-            run_client_cli "$bin" --config "$cfg_str"
+    # On Windows, ensure the LocalService RustDesk2.toml also receives the config
+    if [ "$TARGET_PLATFORM" = "windows" ] && [ -n "$first_toml" ] && [ -f "$first_toml" ] && { [ -n "$host" ] || [ -n "$relay" ] || [ -n "$key" ]; }; then
+        local win_user_toml esc_user_toml
+        win_user_toml="$(to_win_path "$first_toml")"
+        esc_user_toml="$(printf '%s' "$win_user_toml" | sed "s/'/''/g")"
+        local svc_dir="C:\\Windows\\ServiceProfiles\\LocalService\\AppData\\Roaming\\RustDesk\\config"
+        if ! win_is_admin; then
+            run_ps "Start-Process -FilePath 'cmd.exe' -ArgumentList '/c if not exist \"${svc_dir}\" mkdir \"${svc_dir}\" & copy /Y \"${esc_user_toml}\" \"${svc_dir}\\RustDesk2.toml\"' -Verb RunAs -Wait" >/dev/null 2>&1 || true
+        else
+            run_ps "New-Item -ItemType Directory -Force -Path '${svc_dir}' | Out-Null; Copy-Item -Force -Path '${esc_user_toml}' -Destination '${svc_dir}\\RustDesk2.toml'" >/dev/null 2>&1 || true
         fi
-        if [ -n "$perm_pass" ]; then
-            info "Setting permanent unattended access password..."
-            run_client_cli "$bin" --password "$perm_pass"
-        fi
-    else
-        warn "RustDesk binary not found; skipped CLI --config / --password invocation."
     fi
 
     start_client_service "$want_service"
@@ -1886,9 +1938,16 @@ cleanup_client_linux() {
         success "Removed $HOME/.local/bin/rustdesk"
     fi
 
-    remove_dir_safe "$HOME/.config/rustdesk"
-    remove_dir_safe "$HOME/.local/share/rustdesk"
-    remove_dir_safe "$HOME/.cache/rustdesk"
+    local user_home
+    user_home="$(get_real_linux_user_home)"
+    remove_dir_safe "${user_home}/.config/rustdesk"
+    remove_dir_safe "${user_home}/.local/share/rustdesk"
+    remove_dir_safe "${user_home}/.cache/rustdesk"
+    if [ "$HOME" != "$user_home" ] && [ "$HOME" != "/root" ]; then
+        remove_dir_safe "$HOME/.config/rustdesk"
+        remove_dir_safe "$HOME/.local/share/rustdesk"
+        remove_dir_safe "$HOME/.cache/rustdesk"
+    fi
     if [ "$(id -u)" -eq 0 ] || [ -n "$SUDO_CMD" ]; then
         remove_dir_safe "/root/.config/rustdesk"
     fi
