@@ -1753,6 +1753,337 @@ import_backup() {
 }
 
 # ------------------------------------------------------------------------------
+# Cleanup / Uninstall (VPS & Client)
+# ------------------------------------------------------------------------------
+remove_dir_safe() {
+    local target="$1"
+    if [ -z "$target" ] || [ "$target" = "/" ] || [ "$target" = "$HOME" ]; then
+        warn "Refusing to remove unsafe path: ${target:-<empty>}"
+        return 1
+    fi
+    if [ -e "$target" ]; then
+        rm -rf "$target" 2>/dev/null || run_priv rm -rf "$target"
+        success "Removed: $target"
+    fi
+}
+
+cleanup_vps_firewall() {
+    if command -v ufw >/dev/null 2>&1; then
+        if prompt_yes_no "Remove RustDesk UFW firewall rules (ports 21115-21119)?" "n"; then
+            local rule
+            for rule in 21115/tcp 21116/tcp 21116/udp 21117/tcp 21118/tcp 21119/tcp; do
+                run_priv ufw delete allow "$rule" >/dev/null 2>&1 || true
+            done
+            success "Removed RustDesk UFW rules."
+        fi
+    elif command -v firewall-cmd >/dev/null 2>&1 && run_priv firewall-cmd --state >/dev/null 2>&1; then
+        if prompt_yes_no "Remove RustDesk firewalld rules (ports 21115-21119)?" "n"; then
+            local rule
+            for rule in 21115/tcp 21116/tcp 21116/udp 21117/tcp 21118/tcp 21119/tcp; do
+                run_priv firewall-cmd --permanent --remove-port="$rule" >/dev/null 2>&1 || true
+            done
+            run_priv firewall-cmd --reload >/dev/null 2>&1 || true
+            success "Removed RustDesk firewalld rules."
+        fi
+    fi
+}
+
+cleanup_vps() {
+    section "Cleanup / Uninstall RustDesk VPS Server"
+
+    local default_dir="/opt/rustdesk"
+    if [ "$(id -u)" -ne 0 ] && [ -z "$SUDO_CMD" ]; then
+        default_dir="$HOME/rustdesk"
+    fi
+
+    local vps_dir
+    prompt_default vps_dir "VPS install directory to remove" "$default_dir"
+
+    if [ ! -d "$vps_dir" ]; then
+        warn "Directory not found: $vps_dir"
+        if [ "$HOST_ENV" = "linux-native" ]; then
+            cleanup_vps_firewall
+        fi
+        return 0
+    fi
+
+    if [ -f "${vps_dir}/docker-compose.yml" ] || [ -d "${vps_dir}/data" ]; then
+        if prompt_yes_no "Export a backup of VPS keys & docker-compose.yml before deleting?" "y"; then
+            SESSION_MODE="vps"
+            BK_INSTALL_DIR="$vps_dir"
+            BK_COMPOSE_FILE="${vps_dir}/docker-compose.yml"
+            if [ -f "${vps_dir}/data/id_ed25519.pub" ]; then
+                BK_PUBLIC_KEY="$(trim "$(cat "${vps_dir}/data/id_ed25519.pub" 2>/dev/null || run_priv cat "${vps_dir}/data/id_ed25519.pub")")"
+            fi
+            if [ -f "${vps_dir}/data/id_ed25519" ]; then
+                BK_PRIVATE_KEY="$(trim "$(cat "${vps_dir}/data/id_ed25519" 2>/dev/null || run_priv cat "${vps_dir}/data/id_ed25519")")"
+            fi
+            export_backup
+        fi
+    fi
+
+    if ! prompt_yes_no "Stop containers and permanently delete ${vps_dir} (including keys/data)?" "n"; then
+        info "VPS cleanup cancelled."
+        return 0
+    fi
+
+    if [ -f "${vps_dir}/docker-compose.yml" ] && check_docker_compose; then
+        info "Stopping and removing RustDesk Docker containers..."
+        if prompt_yes_no "Also remove rustdesk/rustdesk-server Docker images?" "y"; then
+            (
+                cd "$vps_dir"
+                run_docker_compose down --remove-orphans --rmi all
+            ) || warn "docker compose down reported warnings."
+        else
+            (
+                cd "$vps_dir"
+                run_docker_compose down --remove-orphans
+            ) || warn "docker compose down reported warnings."
+        fi
+    fi
+
+    if [ "$HOST_ENV" = "linux-native" ]; then
+        cleanup_vps_firewall
+    fi
+
+    remove_dir_safe "$vps_dir"
+    success "RustDesk VPS cleanup complete."
+}
+
+cleanup_client_linux() {
+    if command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files 2>/dev/null | grep -q '^rustdesk\.service'; then
+        info "Disabling rustdesk systemd service..."
+        run_priv systemctl disable --now rustdesk || true
+    fi
+
+    if command -v dpkg >/dev/null 2>&1 && dpkg -s rustdesk >/dev/null 2>&1; then
+        info "Purging rustdesk deb package..."
+        run_priv apt-get purge -y rustdesk || true
+    fi
+    if command -v rpm >/dev/null 2>&1 && rpm -q rustdesk >/dev/null 2>&1; then
+        info "Removing rustdesk rpm package..."
+        if command -v dnf >/dev/null 2>&1; then
+            run_priv dnf remove -y rustdesk || true
+        elif command -v yum >/dev/null 2>&1; then
+            run_priv yum remove -y rustdesk || true
+        elif command -v zypper >/dev/null 2>&1; then
+            run_priv zypper --non-interactive remove rustdesk || true
+        fi
+    fi
+    if command -v pacman >/dev/null 2>&1; then
+        if pacman -Qi rustdesk-bin >/dev/null 2>&1; then
+            run_priv pacman -Rns --noconfirm rustdesk-bin || true
+        elif pacman -Qi rustdesk >/dev/null 2>&1; then
+            run_priv pacman -Rns --noconfirm rustdesk || true
+        fi
+    fi
+    if command -v flatpak >/dev/null 2>&1 && flatpak info com.rustdesk.RustDesk >/dev/null 2>&1; then
+        info "Uninstalling Flatpak RustDesk..."
+        flatpak uninstall -y --delete-data com.rustdesk.RustDesk || true
+    fi
+    if [ -f "$HOME/.local/bin/rustdesk" ]; then
+        rm -f "$HOME/.local/bin/rustdesk"
+        success "Removed $HOME/.local/bin/rustdesk"
+    fi
+
+    remove_dir_safe "$HOME/.config/rustdesk"
+    remove_dir_safe "$HOME/.local/share/rustdesk"
+    remove_dir_safe "$HOME/.cache/rustdesk"
+    if [ "$(id -u)" -eq 0 ] || [ -n "$SUDO_CMD" ]; then
+        remove_dir_safe "/root/.config/rustdesk"
+    fi
+}
+
+cleanup_client_macos() {
+    local plist
+    for plist in /Library/LaunchDaemons/*rustdesk* /Library/LaunchDaemons/*RustDesk* \
+                 /Library/LaunchAgents/*rustdesk* /Library/LaunchAgents/*RustDesk* \
+                 "$HOME/Library/LaunchAgents/"*rustdesk* "$HOME/Library/LaunchAgents/"*RustDesk*; do
+        [ -e "$plist" ] || continue
+        info "Unloading launchd item: $plist"
+        case "$plist" in
+            /Library/*)
+                run_priv launchctl unload "$plist" >/dev/null 2>&1 || true
+                run_priv rm -f "$plist" || true
+                ;;
+            *)
+                launchctl unload "$plist" >/dev/null 2>&1 || true
+                rm -f "$plist" || true
+                ;;
+        esac
+    done
+
+    if command -v brew >/dev/null 2>&1 && brew list --cask rustdesk >/dev/null 2>&1; then
+        info "Uninstalling RustDesk Homebrew cask..."
+        brew uninstall --cask rustdesk || true
+    fi
+
+    remove_dir_safe "/Applications/RustDesk.app"
+    remove_dir_safe "$HOME/Library/Preferences/com.carriez.RustDesk"
+    remove_dir_safe "/Library/Preferences/com.carriez.RustDesk"
+    remove_dir_safe "$HOME/Library/Application Support/RustDesk"
+    remove_dir_safe "$HOME/Library/Caches/com.carriez.RustDesk"
+    remove_dir_safe "$HOME/Library/Logs/RustDesk"
+    remove_dir_safe "$HOME/.config/rustdesk"
+}
+
+cleanup_client_windows() {
+    if run_ps "if (Get-Service -Name 'RustDesk' -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }" >/dev/null 2>&1; then
+        info "Stopping and deleting Windows RustDesk service..."
+        win_run_elevated "sc.exe" "stop RustDesk" >/dev/null 2>&1 || true
+        win_run_elevated "sc.exe" "delete RustDesk" >/dev/null 2>&1 || true
+    fi
+
+    if run_ps "Get-Command winget -ErrorAction SilentlyContinue | Out-Null; if (\$?) { exit 0 } else { exit 1 }" >/dev/null 2>&1; then
+        if run_ps "winget list --id RustDesk.RustDesk -e 2>\$null | Select-String -Quiet 'RustDesk'" >/dev/null 2>&1; then
+            info "Uninstalling RustDesk via winget..."
+            run_ps "winget uninstall --id RustDesk.RustDesk -e --silent --accept-source-agreements" >/dev/null 2>&1 || true
+        fi
+    fi
+
+    # Handle MSI / EXE uninstallers via Windows Registry if still installed
+    local uninst_info
+    uninst_info="$(run_ps "
+\$paths = @(
+  'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+  'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
+  'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'
+)
+\$app = Get-ItemProperty \$paths -ErrorAction SilentlyContinue | Where-Object { \$_.DisplayName -like '*RustDesk*' } | Select-Object -First 1
+if (\$app) {
+  if (\$app.PSChildName -match '^\{[0-9A-Fa-f-]+\}$') {
+    Write-Output ('MSI:' + \$app.PSChildName)
+  } elseif (\$app.QuietUninstallString) {
+    Write-Output ('CMD:' + \$app.QuietUninstallString)
+  } elseif (\$app.UninstallString) {
+    Write-Output ('CMD:' + \$app.UninstallString)
+  }
+}" 2>/dev/null || true)"
+    uninst_info="$(trim "$(strip_cr "$uninst_info")")"
+
+    case "$uninst_info" in
+        MSI:*)
+            local guid="${uninst_info#MSI:}"
+            info "Running MSI uninstaller for ${guid}..."
+            win_run_elevated "msiexec.exe" "/x ${guid} /qn /norestart" || true
+            ;;
+        CMD:*)
+            local cmd_str="${uninst_info#CMD:}"
+            info "Running Windows uninstaller..."
+            local exe_path
+            exe_path="$(find_client_binary || true)"
+            if [ -n "$exe_path" ]; then
+                win_run_elevated "$exe_path" "--uninstall" >/dev/null 2>&1 || true
+            else
+                local esc_cmd
+                esc_cmd="$(printf '%s' "$cmd_str" | sed "s/'/''/g")"
+                run_ps "Start-Process -FilePath 'cmd.exe' -ArgumentList '/c ${esc_cmd}' -Verb RunAs -Wait" >/dev/null 2>&1 || true
+            fi
+            ;;
+    esac
+
+    sleep 2
+
+    local pf pf86 localapp appdata
+    pf="$(win_get_env_path "ProgramFiles")"
+    pf86="$(win_get_env_path "ProgramFiles(x86)")"
+    localapp="$(win_get_env_path "LOCALAPPDATA")"
+    appdata="$(win_get_env_path "APPDATA")"
+
+    local win_dir unix_dir
+    for win_dir in \
+        "${pf}\\RustDesk" \
+        "${pf86}\\RustDesk" \
+        "${localapp}\\Programs\\RustDesk" \
+        "${appdata}\\RustDesk" \
+        "${localapp}\\RustDesk" \
+        "C:\\Windows\\ServiceProfiles\\LocalService\\AppData\\Roaming\\RustDesk"; do
+        unix_dir="$(to_unix_path "$win_dir")"
+        [ -n "$unix_dir" ] || continue
+        if [ -d "$unix_dir" ]; then
+            if ! rm -rf "$unix_dir" 2>/dev/null; then
+                local esc_win
+                esc_win="$(printf '%s' "$win_dir" | sed "s/'/''/g")"
+                run_ps "Start-Process -FilePath 'cmd.exe' -ArgumentList '/c rmdir /s /q \"${esc_win}\"' -Verb RunAs -Wait" >/dev/null 2>&1 || true
+            fi
+            if [ ! -d "$unix_dir" ]; then
+                success "Removed: $win_dir"
+            fi
+        fi
+    done
+}
+
+cleanup_client() {
+    section "Cleanup / Uninstall RustDesk Client ($TARGET_PLATFORM)"
+
+    local found_toml="" p
+    while IFS= read -r p; do
+        if [ -f "$p" ]; then
+            found_toml="$p"
+            break
+        fi
+    done <<EOF
+$(get_client_toml_paths)
+EOF
+
+    if [ -n "$found_toml" ]; then
+        if prompt_yes_no "Export a backup of current client config before uninstalling?" "n"; then
+            SESSION_MODE="client"
+            BK_TOML_FILE="$found_toml"
+            BK_SERVER_HOST="$(read_toml_option "$found_toml" "custom-rendezvous-server")"
+            BK_RELAY_HOST="$(read_toml_option "$found_toml" "relay-server")"
+            BK_API_SERVER="$(read_toml_option "$found_toml" "api-server")"
+            BK_PUBLIC_KEY="$(read_toml_option "$found_toml" "key")"
+            BK_DIRECT_IP="$(read_toml_option "$found_toml" "direct-server")"
+            if [ -n "$BK_SERVER_HOST" ] && [ -n "$BK_PUBLIC_KEY" ]; then
+                BK_CONFIG_STRING="$(encode_rustdesk_config "$BK_SERVER_HOST" "${BK_RELAY_HOST:-$BK_SERVER_HOST}" "$BK_PUBLIC_KEY" "$BK_API_SERVER")"
+            fi
+            local bin
+            bin="$(find_client_binary || true)"
+            [ -n "$bin" ] && BK_DEVICE_ID="$(get_client_device_id "$bin" || true)"
+            export_backup
+        fi
+    fi
+
+    if ! prompt_yes_no "Uninstall RustDesk client and remove all config/cache files on ${TARGET_PLATFORM}?" "n"; then
+        info "Client cleanup cancelled."
+        return 0
+    fi
+
+    stop_client_service
+
+    case "$TARGET_PLATFORM" in
+        linux)   cleanup_client_linux ;;
+        macos)   cleanup_client_macos ;;
+        windows) cleanup_client_windows ;;
+    esac
+
+    success "RustDesk client cleanup complete."
+}
+
+cleanup_menu() {
+    section "RustDesk Cleanup & Uninstall"
+    echo "What would you like to uninstall and clean up?"
+    echo "  1) VPS / Self-Hosted Server (Docker containers, images, data, firewall rules)"
+    echo "  2) RustDesk Client (${TARGET_PLATFORM}: app/package, service, configs)"
+    echo "  3) Both VPS Server and Client"
+    echo "  4) Cancel"
+    echo ""
+    local c_choice
+    prompt_default c_choice "Choose [1-4]" "4"
+    case "$c_choice" in
+        1) cleanup_vps ;;
+        2) cleanup_client ;;
+        3)
+            cleanup_vps
+            cleanup_client
+            ;;
+        4) info "Cancelled." ;;
+        *) warn "Invalid selection." ;;
+    esac
+}
+
+# ------------------------------------------------------------------------------
 # Main Menu & Entrypoint
 # ------------------------------------------------------------------------------
 show_help() {
@@ -1809,18 +2140,20 @@ main() {
     echo "  2) Install & Configure RustDesk Client (${TARGET_PLATFORM})"
     echo "  3) Restore / Apply from a Backup File"
     echo "  4) Export Backup of Existing RustDesk Setup"
-    echo "  5) Exit"
+    echo "  5) Cleanup / Uninstall RustDesk (VPS or Client)"
+    echo "  6) Exit"
     echo ""
 
     local action
-    prompt_default action "Select an option [1-5]" "2"
+    prompt_default action "Select an option [1-6]" "2"
 
     case "$action" in
         1) setup_vps ;;
         2) setup_client ;;
         3) import_backup ;;
         4) export_existing_setup ;;
-        5) exit 0 ;;
+        5) cleanup_menu ;;
+        6) exit 0 ;;
         *) die "Invalid selection: $action" ;;
     esac
 }

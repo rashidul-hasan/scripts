@@ -33,7 +33,8 @@ When you run `./rustdesk-setup.sh`, it detects your OS, environment (`linux-nati
 2. **Install & Configure RustDesk Client**
 3. **Restore / Apply from a Backup File**
 4. **Export Backup of Existing RustDesk Setup**
-5. **Exit**
+5. **Cleanup / Uninstall RustDesk (VPS or Client)**
+6. **Exit**
 
 > **Note for WSL users:** When running inside WSL, the script asks whether you want to target the **Windows Host** (default, manages Windows RustDesk via PowerShell/winget) or **Linux inside WSL**.
 
@@ -100,3 +101,21 @@ Choose **Restore / Apply from a Backup File** in the main menu:
 - Decrypts `.backup.enc` automatically if encrypted.
 - For **VPS backups**, lets you either restore the Docker Compose server + keypair on a VPS **or** configure the current machine as a client pointing to that VPS.
 - For **Client backups**, installs RustDesk if missing and restores server settings, `RustDesk2.toml`, and the permanent password.
+
+---
+
+## 4. Cleanup / Uninstall Mode
+
+Choose **Cleanup / Uninstall RustDesk (VPS or Client)** in the main menu to cleanly undo everything installed or configured by the script:
+
+- **VPS Cleanup:**
+  - Optionally exports a backup before deleting anything.
+  - Stops and removes containers (`docker compose down --remove-orphans`, optionally removing `rustdesk/rustdesk-server` images).
+  - Optionally removes RustDesk `ufw` or `firewalld` rules (`21115–21119`).
+  - Deletes the VPS directory (`docker-compose.yml` and `./data` keys/database) after confirmation.
+- **Client Cleanup:**
+  - Optionally exports a backup of current client config before uninstalling.
+  - Stops the RustDesk process/service and uninstalls the application/package:
+    - **Linux:** disables `rustdesk.service`, purges `.deb` / removes `.rpm` / Arch / Flatpak / AppImage, and deletes `~/.config/rustdesk`, `~/.local/share/rustdesk`, `~/.cache/rustdesk`, and `/root/.config/rustdesk`.
+    - **macOS:** unloads any RustDesk LaunchAgents/LaunchDaemons, uninstalls Homebrew cask (if used), deletes `/Applications/RustDesk.app`, and deletes Preferences/Application Support/Caches/Logs.
+    - **Windows (Git Bash & WSL):** stops and deletes the `RustDesk` service, uninstalls via `winget` / MSI / EXE uninstaller, and deletes `%ProgramFiles%\RustDesk`, `%APPDATA%\RustDesk`, `%LOCALAPPDATA%\RustDesk`, and LocalService config directories.
