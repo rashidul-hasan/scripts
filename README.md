@@ -8,6 +8,7 @@ Personal collection of cross-platform automation and setup scripts.
 | :--- | :--- | :--- |
 | **RustDesk Setup** | Interactive VPS (Docker Compose `hbbs` + `hbbr`), cross-platform client installer/configurator (Linux, macOS, Windows Git Bash & WSL), encrypted backup/restore, and cleanup/uninstall. | [rustdesk/README.md](./rustdesk/README.md) |
 | **Jellyfin Setup** | Cross-platform Jellyfin Media Server (Docker Compose or Native), Media Player client installer, automated Startup Wizard setup, encrypted backup/restore, and cleanup/uninstall. | [jellyfin/README.md](./jellyfin/README.md) |
+| **Termix Setup** | Self-hosted Termix server management platform (Docker Compose with optional PostgreSQL, `guacd`, Caddy HTTPS), Desktop App & CLI installer, encrypted backup/restore, and cleanup/uninstall. | [termix/README.md](./termix/README.md) |
 
 ---
 
@@ -39,6 +40,20 @@ Or using `wget`:
 
 ```bash
 wget -qO jellyfin-setup.sh https://raw.githubusercontent.com/rashidul-hasan/scripts/main/jellyfin/jellyfin-setup.sh && chmod +x jellyfin-setup.sh && ./jellyfin-setup.sh
+```
+
+### Termix Setup (`termix-setup.sh`)
+
+Download to a local file, make it executable, and run:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rashidul-hasan/scripts/main/termix/termix-setup.sh -o termix-setup.sh && chmod +x termix-setup.sh && ./termix-setup.sh
+```
+
+Or using `wget`:
+
+```bash
+wget -qO termix-setup.sh https://raw.githubusercontent.com/rashidul-hasan/scripts/main/termix/termix-setup.sh && chmod +x termix-setup.sh && ./termix-setup.sh
 ```
 
 ---
