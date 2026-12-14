@@ -9,9 +9,21 @@ A single interactive Bash script ([`rustdesk-setup.sh`](./rustdesk-setup.sh)) to
 
 ---
 
-## Quick Start
+## Quick Start (One-Line Install & Run)
 
-Make sure the script is executable and run it:
+Download the script to a local file, mark it executable, and run:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rashidul-hasan/scripts/main/rustdesk/rustdesk-setup.sh -o rustdesk-setup.sh && chmod +x rustdesk-setup.sh && ./rustdesk-setup.sh
+```
+
+Or using `wget`:
+
+```bash
+wget -qO rustdesk-setup.sh https://raw.githubusercontent.com/rashidul-hasan/scripts/main/rustdesk/rustdesk-setup.sh && chmod +x rustdesk-setup.sh && ./rustdesk-setup.sh
+```
+
+If you already cloned the repository:
 
 ```bash
 chmod +x rustdesk-setup.sh
