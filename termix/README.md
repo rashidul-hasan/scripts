@@ -53,10 +53,10 @@ CLI options:
 ## 1. Self-Hosted Server Mode (Docker Compose)
 
 - Auto-installs Docker & Compose on Linux via `https://get.docker.com` if missing.
-- Lets you choose the Termix image variant:
-  - `ghcr.io/termix-ssh/termix:latest` (Standard: SSH, SFTP, Docker, metrics, tunnels, remote desktop, alerts)
-  - `ghcr.io/termix-ssh/termix:latest-full` (All official plugins)
-  - `ghcr.io/termix-ssh/termix:latest-minimal` (Base layout/themes only)
+- Lets you choose the Docker registry (`termixssh/termix` on Docker Hub by default, or `ghcr.io/termix-ssh/termix` on GHCR, with automatic fallback if GHCR hits `denied: denied` from stale local credentials) and image variant:
+  - `:latest` (Standard: SSH, SFTP, Docker, metrics, tunnels, remote desktop, alerts)
+  - `:latest-full` (All official plugins)
+  - `:latest-minimal` (Base layout/themes only)
   - Custom version tag (e.g. `26.10.0`)
 - Prompts for port (default `8080`), persistent `./data:/app/data` storage, optional Docker socket mount (`/var/run/docker.sock`) for host container management, and OS firewall rules (`ufw` / `firewalld` / Windows Firewall).
 - **Optional Sidecars:**

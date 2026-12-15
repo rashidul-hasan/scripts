@@ -538,10 +538,20 @@ setup_server() {
         default_dir="/opt/termix"
     fi
 
-    local install_dir image_tag="latest" port="8080" db_dialect="sqlite" db_pass=""
+    local install_dir image_repo="termixssh/termix" image_tag="latest" port="8080" db_dialect="sqlite" db_pass=""
     local use_guacd="no" mount_docker_sock="no" use_caddy="no" domain=""
 
     prompt_default install_dir "Termix stack directory" "$default_dir"
+
+    echo ""
+    echo "Select Termix Docker registry:"
+    echo "  1) termixssh/termix          (Docker Hub - Recommended, avoids GHCR auth issues)"
+    echo "  2) ghcr.io/termix-ssh/termix (GitHub Container Registry)"
+    local reg_choice
+    prompt_default reg_choice "Choose registry [1-2]" "1"
+    if [ "$reg_choice" = "2" ]; then
+        image_repo="ghcr.io/termix-ssh/termix"
+    fi
 
     echo ""
     echo "Select Termix Docker image variant:"
@@ -619,7 +629,7 @@ setup_server() {
     cat > "$tmp_compose" <<EOF
 services:
   termix:
-    image: ghcr.io/termix-ssh/termix:${image_tag}
+    image: ${image_repo}:${image_tag}
     container_name: termix
     restart: unless-stopped
 EOF
@@ -772,9 +782,39 @@ EOF
     configure_termix_firewall "$port" "$use_caddy"
 
     info "Pulling images and starting Termix..."
+    if ! (cd "$install_dir" && run_docker_compose pull); then
+        if [ "$image_repo" = "ghcr.io/termix-ssh/termix" ]; then
+            warn "GHCR pull failed (often caused by stale/expired 'ghcr.io' credentials in ~/.docker/config.json)."
+            echo "How would you like to recover?"
+            echo "  1) Switch to Docker Hub mirror (termixssh/termix:${image_tag}) and retry (Recommended)"
+            echo "  2) Run 'docker logout ghcr.io' to clear stale GHCR credentials and retry"
+            echo "  3) Abort"
+            local rec_choice
+            prompt_default rec_choice "Choose [1-3]" "1"
+            case "$rec_choice" in
+                1)
+                    image_repo="termixssh/termix"
+                    local tmp_fixed
+                    tmp_fixed="$(make_temp_file)"
+                    sed "s|ghcr\.io/termix-ssh/termix:|termixssh/termix:|g" "$compose_file" > "$tmp_fixed"
+                    cp "$tmp_fixed" "$compose_file" 2>/dev/null || run_priv cp "$tmp_fixed" "$compose_file"
+                    (cd "$install_dir" && run_docker_compose pull)
+                    ;;
+                2)
+                    docker logout ghcr.io 2>/dev/null || run_priv docker logout ghcr.io 2>/dev/null || true
+                    (cd "$install_dir" && run_docker_compose pull)
+                    ;;
+                *)
+                    die "Docker pull aborted."
+                    ;;
+            esac
+        else
+            die "Failed to pull Docker images."
+        fi
+    fi
+
     (
         cd "$install_dir"
-        run_docker_compose pull
         run_docker_compose up -d
     )
 
@@ -813,7 +853,7 @@ EOF
 
     section "Termix Server Setup Complete"
     printf "  ${C_BOLD}Install Dir:${C_RESET}   %s\n" "$install_dir"
-    printf "  ${C_BOLD}Image Tag:${C_RESET}     ghcr.io/termix-ssh/termix:%s\n" "$image_tag"
+    printf "  ${C_BOLD}Image:${C_RESET}         %s:%s\n" "$image_repo" "$image_tag"
     printf "  ${C_BOLD}Data Dir:${C_RESET}      %s\n" "$data_dir"
     if [ "$use_caddy" = "yes" ]; then
         printf "  ${C_BOLD}Web UI URL:${C_RESET}    https://%s\n" "$domain"
