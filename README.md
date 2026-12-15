@@ -9,6 +9,7 @@ Personal collection of cross-platform automation and setup scripts.
 | **RustDesk Setup** | Interactive VPS (Docker Compose `hbbs` + `hbbr`), cross-platform client installer/configurator (Linux, macOS, Windows Git Bash & WSL), encrypted backup/restore, and cleanup/uninstall. | [rustdesk/README.md](./rustdesk/README.md) |
 | **Jellyfin Setup** | Cross-platform Jellyfin Media Server (Docker Compose or Native), Media Player client installer, automated Startup Wizard setup, encrypted backup/restore, and cleanup/uninstall. | [jellyfin/README.md](./jellyfin/README.md) |
 | **Termix Setup** | Self-hosted Termix server management platform (Docker Compose with optional PostgreSQL, `guacd`, Caddy HTTPS), Desktop App & CLI installer, encrypted backup/restore, and cleanup/uninstall. | [termix/README.md](./termix/README.md) |
+| **WireGuard Setup** | Self-hosted WireGuard VPN server (`wg-easy` v15 via Docker Compose + optional Caddy HTTPS), cross-platform client setup (`wg-quick` / Windows tunnel service), encrypted backup/restore, and cleanup/uninstall. | [wireguard/README.md](./wireguard/README.md) |
 
 ---
 
@@ -54,6 +55,20 @@ Or using `wget`:
 
 ```bash
 wget -qO termix-setup.sh https://raw.githubusercontent.com/rashidul-hasan/scripts/main/termix/termix-setup.sh && chmod +x termix-setup.sh && ./termix-setup.sh
+```
+
+### WireGuard Setup (`wireguard-setup.sh`)
+
+Download to a local file, make it executable, and run:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rashidul-hasan/scripts/main/wireguard/wireguard-setup.sh -o wireguard-setup.sh && chmod +x wireguard-setup.sh && ./wireguard-setup.sh
+```
+
+Or using `wget`:
+
+```bash
+wget -qO wireguard-setup.sh https://raw.githubusercontent.com/rashidul-hasan/scripts/main/wireguard/wireguard-setup.sh && chmod +x wireguard-setup.sh && ./wireguard-setup.sh
 ```
 
 ---
