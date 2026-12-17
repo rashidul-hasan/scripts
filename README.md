@@ -10,6 +10,7 @@ Personal collection of cross-platform automation and setup scripts.
 | **Jellyfin Setup** | Cross-platform Jellyfin Media Server (Docker Compose or Native), Media Player client installer, automated Startup Wizard setup, encrypted backup/restore, and cleanup/uninstall. | [jellyfin/README.md](./jellyfin/README.md) |
 | **Termix Setup** | Self-hosted Termix server management platform (Docker Compose with optional PostgreSQL, `guacd`, Caddy HTTPS), Desktop App & CLI installer, encrypted backup/restore, and cleanup/uninstall. | [termix/README.md](./termix/README.md) |
 | **WireGuard Setup** | Self-hosted WireGuard VPN server (`wg-easy` v15 via Docker Compose + optional Caddy HTTPS), cross-platform client setup (`wg-quick` / Windows tunnel service), encrypted backup/restore, and cleanup/uninstall. | [wireguard/README.md](./wireguard/README.md) |
+| **Immich Setup** | Self-hosted Immich photo/video server (official Docker Compose + optional Caddy HTTPS, automated admin registration, `@immich/cli`), encrypted backup/restore (`pg_dumpall`), and safe cleanup/uninstall. | [immich/README.md](./immich/README.md) |
 
 ---
 
@@ -69,6 +70,20 @@ Or using `wget`:
 
 ```bash
 wget -qO wireguard-setup.sh https://raw.githubusercontent.com/rashidul-hasan/scripts/main/wireguard/wireguard-setup.sh && chmod +x wireguard-setup.sh && ./wireguard-setup.sh
+```
+
+### Immich Setup (`immich-setup.sh`)
+
+Download to a local file, make it executable, and run:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rashidul-hasan/scripts/main/immich/immich-setup.sh -o immich-setup.sh && chmod +x immich-setup.sh && ./immich-setup.sh
+```
+
+Or using `wget`:
+
+```bash
+wget -qO immich-setup.sh https://raw.githubusercontent.com/rashidul-hasan/scripts/main/immich/immich-setup.sh && chmod +x immich-setup.sh && ./immich-setup.sh
 ```
 
 ---
